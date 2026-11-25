@@ -28,5 +28,6 @@
   "window_width": 1280.0,
   "window_height": 800.0,
   "git_view_as_tree": true,
+  "eol_display_mode": "none",
   "last_workspace_folder": null
 }

@@ -5,8 +5,8 @@
 //! and settings.json configurations.
 
 use codium_core::{
-    CodiumSettings, GitCommit, GitExecutor, GitRepoStatus, IconTheme, Keymap, Locale,
-    SyntaxTheme, Workspace, init_i18n,
+    CodiumSettings, EolDisplayMode, GitCommit, GitExecutor, GitRepoStatus, IconTheme, Keymap,
+    Locale, SyntaxTheme, Workspace, init_i18n,
 };
 use codium_edu::EduPolicy;
 use floem::reactive::{RwSignal, SignalGet, SignalUpdate};
@@ -158,6 +158,8 @@ pub struct AppState {
     pub git_view_as_tree: RwSignal<bool>,
     /// Collapsed directory paths in OmniGit tree view (keyed by "staged:<path>" or "unstaged:<path>")
     pub git_collapsed_dirs: RwSignal<std::collections::HashSet<String>>,
+    /// End-of-line (EOL) character rendering mode in editor (None, Scintilla, medo64.render-crlf)
+    pub eol_display_mode: RwSignal<EolDisplayMode>,
 }
 
 /// Represents a match in a file for workspace Search & Replace
@@ -217,6 +219,7 @@ impl AppState {
         let initial_git = GitExecutor::get_status(&repo_dir).unwrap_or_default();
         let initial_commits = GitExecutor::get_log(&repo_dir, 50).unwrap_or_default();
         let git_view_as_tree = settings.git_view_as_tree;
+        let eol_display_mode = settings.eol_display_mode;
 
         Self {
             active_menu: RwSignal::new(None),
@@ -262,6 +265,7 @@ impl AppState {
             git_graph_height: RwSignal::new(320.0),
             git_view_as_tree: RwSignal::new(git_view_as_tree),
             git_collapsed_dirs: RwSignal::new(std::collections::HashSet::new()),
+            eol_display_mode: RwSignal::new(eol_display_mode),
         }
     }
 
@@ -280,5 +284,14 @@ impl AppState {
         if let Ok(commits) = GitExecutor::get_log(&repo_dir, 50) {
             self.git_commits.set(commits);
         }
+    }
+
+    /// Set the EOL display mode and persist it to global/local settings.json
+    pub fn set_eol_display_mode(&self, mode: EolDisplayMode) {
+        self.eol_display_mode.set(mode);
+        self.settings.update(|s| {
+            s.eol_display_mode = mode;
+        });
+        let _ = self.settings.get_untracked().save();
     }
 }

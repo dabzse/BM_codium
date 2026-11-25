@@ -8,7 +8,7 @@ pub mod syntax;
 pub mod workspace;
 
 pub use buffer::{Language, TextBuffer};
-pub use config::CodiumSettings;
+pub use config::{CodiumSettings, EolDisplayMode};
 pub use git::{
     FileChangeStatus, GitBlameLine, GitBranch, GitCommit, GitExecutor, GitFileChange,
     GitGraphNode, GitRepoStatus, GRAPH_LANE_COLORS, format_timestamp_relative,

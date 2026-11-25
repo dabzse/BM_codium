@@ -11,5 +11,6 @@ codium-core = { workspace = true }
 codium-edu  = { workspace = true }
 codium-ai   = { workspace = true }
 floem       = { workspace = true }
+lapce-xi-rope = "0.3.2"
 serde       = { workspace = true }
 anyhow      = { workspace = true }

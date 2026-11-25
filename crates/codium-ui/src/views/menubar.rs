@@ -317,6 +317,15 @@ fn create_edit_dropdown(state: AppState, overlay_id: ViewId) -> impl IntoView {
 // 3. View Menu Dropdown
 fn create_view_dropdown(state: AppState, overlay_id: ViewId) -> impl IntoView {
     let locale = state.locale.get();
+    let eol_mode = state.eol_display_mode.get_untracked();
+
+    let eol_label = |mode: codium_core::EolDisplayMode, text: &str| -> String {
+        if eol_mode == mode {
+            format!("●  {}", text)
+        } else {
+            format!("○  {}", text)
+        }
+    };
 
     dropdown_container(
         state,
@@ -332,6 +341,34 @@ fn create_view_dropdown(state: AppState, overlay_id: ViewId) -> impl IntoView {
                 None,
                 move || {
                     state.show_titlebar_search.update(|s| *s = !*s);
+                },
+            ),
+            menu_separator(state),
+            menu_row(
+                state,
+                overlay_id,
+                eol_label(codium_core::EolDisplayMode::None, &locale.tr("EOL: None")),
+                None,
+                move || {
+                    state.set_eol_display_mode(codium_core::EolDisplayMode::None);
+                },
+            ),
+            menu_row(
+                state,
+                overlay_id,
+                eol_label(codium_core::EolDisplayMode::Scintilla, &locale.tr("EOL render")),
+                None,
+                move || {
+                    state.set_eol_display_mode(codium_core::EolDisplayMode::Scintilla);
+                },
+            ),
+            menu_row(
+                state,
+                overlay_id,
+                eol_label(codium_core::EolDisplayMode::Medo64RenderCrlf, &locale.tr("EOL symbols")),
+                None,
+                move || {
+                    state.set_eol_display_mode(codium_core::EolDisplayMode::Medo64RenderCrlf);
                 },
             ),
         ),

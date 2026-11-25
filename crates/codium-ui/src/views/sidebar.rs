@@ -1188,6 +1188,15 @@ fn settings_view(state: AppState) -> impl IntoView {
             label(move || format!("{} {}", locale.get().tr("Terminal Font:"), settings.get().terminal_font_family)).style(move |s| {
                 s.font_size(11.5).color(theme.get().fg_muted).margin_bottom(6.0)
             }),
+            v_stack((
+                label(move || locale.get().tr("End of Line (EOL) Display:")).style(move |s| {
+                    s.font_size(11.5).color(theme.get().fg_primary).margin_top(6.0).margin_bottom(4.0)
+                }),
+                eol_radio_row(state, codium_core::EolDisplayMode::None, "None (Semmi)"),
+                eol_radio_row(state, codium_core::EolDisplayMode::Scintilla, "EOL render ([CR][LF])"),
+                eol_radio_row(state, codium_core::EolDisplayMode::Medo64RenderCrlf, "EOL symbols (↵)"),
+            ))
+            .style(|s| s.flex_col().margin_bottom(6.0)),
             label(move || format!("{} {}", locale.get().tr("Language / Nyelv:"), locale.get().code())).style(move |s| {
                 s.font_size(11.5).color(theme.get().accent_edu).margin_top(8.0)
             }),
@@ -1195,4 +1204,43 @@ fn settings_view(state: AppState) -> impl IntoView {
         .style(|s| s.padding(12.0)),
     ))
     .style(|s| s.flex_col().size_pct(100.0, 100.0))
+}
+
+fn eol_radio_row(
+    state: AppState,
+    mode: codium_core::EolDisplayMode,
+    text: &'static str,
+) -> impl IntoView {
+    let theme = state.theme;
+    h_stack((
+        label(move || {
+            if state.eol_display_mode.get() == mode {
+                "●"
+            } else {
+                "○"
+            }
+        })
+        .style(move |s| {
+            let active = state.eol_display_mode.get() == mode;
+            s.font_size(11.0)
+                .color(if active { theme.get().accent_blue } else { theme.get().fg_muted })
+                .margin_right(6.0)
+        }),
+        label(move || text).style(move |s| {
+            let active = state.eol_display_mode.get() == mode;
+            s.font_size(11.5)
+                .color(if active { theme.get().fg_primary } else { theme.get().fg_muted })
+        }),
+    ))
+    .on_click_stop(move |_| {
+        state.set_eol_display_mode(mode);
+    })
+    .style(move |s| {
+        s.padding_vert(3.0)
+            .padding_horiz(6.0)
+            .border_radius(4.0)
+            .items_center()
+            .cursor(CursorStyle::Pointer)
+            .hover(move |s| s.background(theme.get().hover_bg))
+    })
 }

@@ -494,6 +494,7 @@ dependencies = [
  "codium-core",
  "codium-edu",
  "floem",
+ "lapce-xi-rope 0.3.2",
  "serde",
 ]
 

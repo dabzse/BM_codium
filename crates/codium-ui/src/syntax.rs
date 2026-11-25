@@ -11,14 +11,24 @@ use std::str::FromStr;
 use codium_core::syntax::{
     compute_line_end_state, tokenize_line, MultilineState, SyntaxLanguage, SyntaxTheme, TokenType,
 };
+use codium_core::EolDisplayMode;
+use floem::keyboard::Modifiers;
 use floem::peniko::Color;
 use floem::reactive::{RwSignal, SignalGet};
 use floem::text::{Attrs, AttrsList, FamilyOwned, Stretch, Style, Weight};
-use floem::views::editor::core::buffer::rope_text::RopeText;
+use floem::views::editor::command::CommandExecuted;
+use floem::views::editor::core::buffer::rope_text::{RopeText, RopeTextVal};
+use floem::views::editor::core::cursor::CursorAffinity;
+use floem::views::editor::core::editor::EditType;
+use floem::views::editor::core::selection::Selection;
 use floem::views::editor::id::EditorId;
-use floem::views::editor::layout::TextLayoutLine;
-use floem::views::editor::text::{Document, Styling};
-use floem::views::editor::EditorStyle;
+use floem::views::editor::layout::{LineExtraStyle, TextLayoutLine};
+use floem::views::editor::phantom_text::{PhantomText, PhantomTextKind, PhantomTextLine};
+use floem::views::editor::text::{Document, DocumentPhantom, PreeditData, Styling};
+use floem::views::editor::view::{ScreenLines, ScreenLinesBase};
+use floem::views::editor::{Editor, EditorStyle};
+use lapce_xi_rope::Rope;
+use crate::theme::CodiumTheme;
 
 pub struct CodiumStyling {
     pub syntax_theme: RwSignal<SyntaxTheme>,
@@ -166,9 +176,215 @@ impl Styling for CodiumStyling {
         layout_line: &mut TextLayoutLine,
     ) {
         self.style.apply_layout_styles(edid, style, line, layout_line);
+
+        let line_h = f64::from(self.line_height(edid, line));
+        for (offset, size, col, phantom) in layout_line.phantom_text.offset_size_iter() {
+            if let Some(bg) = phantom.bg {
+                let start_col = col + offset;
+                let end_col = start_col + size;
+                let p0 = layout_line.text.hit_position(start_col);
+                let p1 = layout_line.text.hit_position(end_col);
+                if p0.line == p1.line && p1.point.x > p0.point.x {
+                    let top_y = p0.line as f64 * line_h;
+                    layout_line.extra_style.push(LineExtraStyle {
+                        x: p0.point.x - 1.5,
+                        y: top_y + 2.0,
+                        width: Some((p1.point.x - p0.point.x) + 3.0),
+                        height: (line_h - 4.0).max(10.0),
+                        bg_color: Some(bg),
+                        under_line: None,
+                        wave_line: None,
+                    });
+                }
+            }
+        }
     }
 
     fn paint_caret(&self, edid: EditorId, line: usize) -> bool {
         self.style.paint_caret(edid, line)
+    }
+}
+
+/// Document wrapper that injects end-of-line (EOL) phantom indicators
+/// (`scintilla` badges or `medo64.render-crlf` symbols) while delegating
+/// all editing and buffer operations to the underlying `TextDocument`.
+pub struct CodiumDocument {
+    pub inner: Rc<dyn Document>,
+    pub eol_mode: RwSignal<EolDisplayMode>,
+    pub theme: RwSignal<CodiumTheme>,
+}
+
+impl CodiumDocument {
+    pub fn new(
+        inner: Rc<dyn Document>,
+        eol_mode: RwSignal<EolDisplayMode>,
+        theme: RwSignal<CodiumTheme>,
+    ) -> Self {
+        Self {
+            inner,
+            eol_mode,
+            theme,
+        }
+    }
+}
+
+impl DocumentPhantom for CodiumDocument {
+    fn phantom_text(&self, edid: EditorId, styling: &EditorStyle, line: usize) -> PhantomTextLine {
+        let mut phantom = self.inner.phantom_text(edid, styling, line);
+        let mode = self.eol_mode.get_untracked();
+        if mode == EolDisplayMode::None {
+            return phantom;
+        }
+
+        let rope = self.inner.rope_text();
+        if line >= rope.num_lines() {
+            return phantom;
+        }
+
+        let line_content = rope.line_content(line);
+        let (stripped_len, eol_kind) = if line_content.ends_with("\r\n") {
+            (line_content.len() - 2, "CRLF")
+        } else if line_content.ends_with('\n') {
+            (line_content.len() - 1, "LF")
+        } else if line_content.ends_with('\r') {
+            (line_content.len() - 1, "CR")
+        } else {
+            return phantom;
+        };
+
+        let t = self.theme.get_untracked();
+
+        match mode {
+            EolDisplayMode::None => {}
+            EolDisplayMode::Medo64RenderCrlf => {
+                let symbol = match eol_kind {
+                    "CRLF" => "↵",
+                    "LF" => "↓",
+                    "CR" => "←",
+                    _ => "",
+                };
+                if !symbol.is_empty() {
+                    phantom.text.push(PhantomText {
+                        kind: PhantomTextKind::InlayHint,
+                        col: stripped_len,
+                        affinity: Some(CursorAffinity::Backward),
+                        text: symbol.to_string(),
+                        font_size: None,
+                        fg: Some(t.fg_muted.with_alpha(0.65)),
+                        bg: None,
+                        under_line: None,
+                    });
+                }
+            }
+            EolDisplayMode::Scintilla => {
+                let badge_bg = t.fg_muted.with_alpha(0.85);
+                let badge_fg = t.bg_editor;
+                match eol_kind {
+                    "CRLF" => {
+                        phantom.text.push(PhantomText {
+                            kind: PhantomTextKind::InlayHint,
+                            col: stripped_len,
+                            affinity: Some(CursorAffinity::Backward),
+                            text: "CR".to_string(),
+                            font_size: Some(9),
+                            fg: Some(badge_fg),
+                            bg: Some(badge_bg),
+                            under_line: None,
+                        });
+                        phantom.text.push(PhantomText {
+                            kind: PhantomTextKind::InlayHint,
+                            col: stripped_len,
+                            affinity: Some(CursorAffinity::Backward),
+                            text: " ".to_string(),
+                            font_size: Some(6),
+                            fg: None,
+                            bg: None,
+                            under_line: None,
+                        });
+                        phantom.text.push(PhantomText {
+                            kind: PhantomTextKind::InlayHint,
+                            col: stripped_len,
+                            affinity: Some(CursorAffinity::Backward),
+                            text: "LF".to_string(),
+                            font_size: Some(9),
+                            fg: Some(badge_fg),
+                            bg: Some(badge_bg),
+                            under_line: None,
+                        });
+                    }
+                    "LF" | "CR" => {
+                        phantom.text.push(PhantomText {
+                            kind: PhantomTextKind::InlayHint,
+                            col: stripped_len,
+                            affinity: Some(CursorAffinity::Backward),
+                            text: eol_kind.to_string(),
+                            font_size: Some(9),
+                            fg: Some(badge_fg),
+                            bg: Some(badge_bg),
+                            under_line: None,
+                        });
+                    }
+                    _ => {}
+                }
+            }
+        }
+
+        phantom
+    }
+
+    fn has_multiline_phantom(&self, edid: EditorId, styling: &EditorStyle) -> bool {
+        self.inner.has_multiline_phantom(edid, styling)
+    }
+}
+
+impl Document for CodiumDocument {
+    fn text(&self) -> Rope {
+        self.inner.text()
+    }
+
+    fn rope_text(&self) -> RopeTextVal {
+        self.inner.rope_text()
+    }
+
+    fn cache_rev(&self) -> RwSignal<u64> {
+        self.inner.cache_rev()
+    }
+
+    fn find_unmatched(&self, offset: usize, previous: bool, ch: char) -> usize {
+        self.inner.find_unmatched(offset, previous, ch)
+    }
+
+    fn find_matching_pair(&self, offset: usize) -> usize {
+        self.inner.find_matching_pair(offset)
+    }
+
+    fn preedit(&self) -> PreeditData {
+        self.inner.preedit()
+    }
+
+    fn compute_screen_lines(
+        &self,
+        editor: &Editor,
+        base: RwSignal<ScreenLinesBase>,
+    ) -> ScreenLines {
+        self.inner.compute_screen_lines(editor, base)
+    }
+
+    fn run_command(
+        &self,
+        ed: &Editor,
+        cmd: &floem::views::editor::command::Command,
+        count: Option<usize>,
+        modifiers: Modifiers,
+    ) -> CommandExecuted {
+        self.inner.run_command(ed, cmd, count, modifiers)
+    }
+
+    fn receive_char(&self, ed: &Editor, c: &str) {
+        self.inner.receive_char(ed, c);
+    }
+
+    fn edit(&self, iter: &mut dyn Iterator<Item = (Selection, &str)>, edit_type: EditType) {
+        self.inner.edit(iter, edit_type);
     }
 }

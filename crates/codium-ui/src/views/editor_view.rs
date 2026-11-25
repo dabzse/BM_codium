@@ -206,10 +206,11 @@ fn tab_bar_view(state: AppState) -> impl IntoView {
 /// Active text buffer view powered by Floem's native TextEditor engine
 use std::rc::Rc;
 use codium_core::syntax::SyntaxLanguage;
+use floem::reactive::create_effect;
 use floem::text::FamilyOwned;
 use floem::views::text_editor::text_editor;
 use floem::views::editor::text::{SimpleStyling, WrapMethod};
-use crate::syntax::CodiumStyling;
+use crate::syntax::{CodiumDocument, CodiumStyling};
 
 fn active_editor_view(state: AppState) -> impl IntoView {
     let theme = state.theme;
@@ -238,6 +239,32 @@ fn active_editor_view(state: AppState) -> impl IntoView {
     let doc_ref = ed.doc();
     let ws_signal = ws;
 
+    // Sync edited text back into the workspace TextBuffer (attach while underlying doc is TextDocument)
+    let doc_for_update = doc_ref.clone();
+    let ed = ed.update(move |_| {
+        let current_text = doc_for_update.text().to_string();
+        if let Some(idx) = ws_signal.get_untracked().active_document_idx {
+            ws_signal.update(|w| {
+                if let Some(d) = w.open_documents.get_mut(idx) {
+                    d.set_text(&current_text);
+                }
+            });
+        }
+    });
+
+    // Wrap TextDocument in CodiumDocument for EOL phantom rendering
+    let codium_doc: Rc<dyn floem::views::editor::text::Document> =
+        Rc::new(CodiumDocument::new(doc_ref.clone(), state.eol_display_mode, state.theme));
+    let ed = ed.use_doc(codium_doc.clone());
+
+    // Invalidate line layout cache whenever EOL display mode or theme changes
+    let doc_for_effect = doc_ref.clone();
+    create_effect(move |_| {
+        let _ = state.eol_display_mode.get();
+        let _ = state.theme.get();
+        doc_for_effect.cache_rev().update(|r| *r += 1);
+    });
+
     let font_family = settings.get_untracked().editor_font_family;
     let base_styling = SimpleStyling::builder()
         .font_size(14)
@@ -248,21 +275,9 @@ fn active_editor_view(state: AppState) -> impl IntoView {
         .build();
 
     let mut styling = CodiumStyling::new(state.syntax_theme, language, Rc::new(base_styling));
-    styling.set_doc(ed.doc().clone());
+    styling.set_doc(codium_doc);
 
     let ed = ed.styling(styling);
-
-    // Sync edited text back into the workspace TextBuffer
-    let ed = ed.update(move |_| {
-        let current_text = doc_ref.text().to_string();
-        if let Some(idx) = ws_signal.get_untracked().active_document_idx {
-            ws_signal.update(|w| {
-                if let Some(d) = w.open_documents.get_mut(idx) {
-                    d.set_text(&current_text);
-                }
-            });
-        }
-    });
 
     let ed = ed.editor_style(move |s| {
         let t = theme.get();

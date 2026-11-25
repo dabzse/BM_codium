@@ -123,6 +123,38 @@ pub fn statusbar_view(state: AppState) -> impl IntoView {
                 s.font_size(11.0).color(theme.get().fg_muted).margin_right(12.0)
             }),
 
+            // EOL Display Mode Switcher (None -> Scintilla -> medo64.render-crlf)
+            container(
+                label(move || {
+                    match state.eol_display_mode.get() {
+                        codium_core::EolDisplayMode::None => "EOL: Off",
+                        codium_core::EolDisplayMode::Scintilla => "EOL render",
+                        codium_core::EolDisplayMode::Medo64RenderCrlf => "EOL symbols",
+                    }
+                })
+                .style(move |s| {
+                    let active = state.eol_display_mode.get() != codium_core::EolDisplayMode::None;
+                    s.font_size(10.5).color(if active {
+                        theme.get().accent_blue
+                    } else {
+                        theme.get().fg_muted
+                    })
+                }),
+            )
+            .on_click_stop(move |_| {
+                let next = state.eol_display_mode.get_untracked().next();
+                state.set_eol_display_mode(next);
+            })
+            .style(move |s| {
+                s.padding_horiz(6.0)
+                    .height(18.0)
+                    .items_center()
+                    .border_radius(3.0)
+                    .margin_right(8.0)
+                    .cursor(CursorStyle::Pointer)
+                    .hover(move |s| s.background(theme.get().hover_bg))
+            }),
+
             // Active Language
             label(move || {
                 let w = ws.get();

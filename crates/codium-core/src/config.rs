@@ -6,6 +6,40 @@
 use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
+/// End-of-line (EOL) character rendering method in the text editor
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "kebab-case")]
+pub enum EolDisplayMode {
+    /// Do not render end-of-line characters
+    #[default]
+    None,
+    /// Scintilla / Notepad++ style inverted badge pills (`CR`, `LF`)
+    #[serde(alias = "eol-render")]
+    Scintilla,
+    /// VS Code `medo64.render-crlf` style subtle Unicode symbols (`↵`, `↓`, `←`)
+    #[serde(rename = "medo64.render-crlf", alias = "eol-symbols")]
+    Medo64RenderCrlf,
+}
+
+impl EolDisplayMode {
+    /// Cycle to the next EOL display mode: None -> Scintilla -> Medo64RenderCrlf -> None
+    pub fn next(self) -> Self {
+        match self {
+            Self::None => Self::Scintilla,
+            Self::Scintilla => Self::Medo64RenderCrlf,
+            Self::Medo64RenderCrlf => Self::None,
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::None => "None",
+            Self::Scintilla => "EOL render",
+            Self::Medo64RenderCrlf => "EOL symbols",
+        }
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct CodiumSettings {
     /// Active interface language code ("en", "hu", etc.)
@@ -124,6 +158,10 @@ pub struct CodiumSettings {
     #[serde(default = "default_true")]
     pub git_view_as_tree: bool,
 
+    /// End-of-line character rendering mode ("none", "scintilla", "medo64.render-crlf")
+    #[serde(default)]
+    pub eol_display_mode: EolDisplayMode,
+
     /// Last opened workspace directory path
     #[serde(default)]
     pub last_workspace_folder: Option<String>,
@@ -184,6 +222,7 @@ impl Default for CodiumSettings {
             window_width: default_window_width(),
             window_height: default_window_height(),
             git_view_as_tree: true,
+            eol_display_mode: EolDisplayMode::None,
             last_workspace_folder: None,
         }
     }
