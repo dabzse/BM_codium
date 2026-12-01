@@ -1195,6 +1195,35 @@ fn settings_view(state: AppState) -> impl IntoView {
                 eol_radio_row(state, codium_core::EolDisplayMode::None, "None (Semmi)"),
                 eol_radio_row(state, codium_core::EolDisplayMode::Scintilla, "EOL render ([CR][LF])"),
                 eol_radio_row(state, codium_core::EolDisplayMode::Medo64RenderCrlf, "EOL symbols (↵)"),
+                h_stack((
+                    label(move || {
+                        if state.indent_rainbow.get() { "☑" } else { "☐" }
+                    })
+                    .style(move |s| {
+                        let active = state.indent_rainbow.get();
+                        s.font_size(12.0)
+                            .color(if active { theme.get().accent_blue } else { theme.get().fg_muted })
+                            .margin_right(6.0)
+                    }),
+                    label(move || "Indent Rainbow (oderwat.indent-rainbow)").style(move |s| {
+                        let active = state.indent_rainbow.get();
+                        s.font_size(11.5)
+                            .color(if active { theme.get().fg_primary } else { theme.get().fg_muted })
+                    }),
+                ))
+                .on_click_stop(move |_| {
+                    let next = !state.indent_rainbow.get_untracked();
+                    state.set_indent_rainbow(next);
+                })
+                .style(move |s| {
+                    s.margin_top(6.0)
+                        .padding_vert(3.0)
+                        .padding_horiz(6.0)
+                        .border_radius(4.0)
+                        .items_center()
+                        .cursor(CursorStyle::Pointer)
+                        .hover(move |s| s.background(theme.get().hover_bg))
+                }),
             ))
             .style(|s| s.flex_col().margin_bottom(6.0)),
             label(move || format!("{} {}", locale.get().tr("Language / Nyelv:"), locale.get().code())).style(move |s| {

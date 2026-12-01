@@ -371,6 +371,21 @@ fn create_view_dropdown(state: AppState, overlay_id: ViewId) -> impl IntoView {
                     state.set_eol_display_mode(codium_core::EolDisplayMode::Medo64RenderCrlf);
                 },
             ),
+            menu_separator(state),
+            menu_row(
+                state,
+                overlay_id,
+                if state.indent_rainbow.get_untracked() {
+                    format!("●  {}", locale.tr("Indent Rainbow"))
+                } else {
+                    format!("○  {}", locale.tr("Indent Rainbow"))
+                },
+                None,
+                move || {
+                    let next = !state.indent_rainbow.get_untracked();
+                    state.set_indent_rainbow(next);
+                },
+            ),
         ),
     )
 }

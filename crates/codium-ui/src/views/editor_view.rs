@@ -257,10 +257,11 @@ fn active_editor_view(state: AppState) -> impl IntoView {
         Rc::new(CodiumDocument::new(doc_ref.clone(), state.eol_display_mode, state.theme));
     let ed = ed.use_doc(codium_doc.clone());
 
-    // Invalidate line layout cache whenever EOL display mode or theme changes
+    // Invalidate line layout cache whenever EOL display mode, indent_rainbow, or theme changes
     let doc_for_effect = doc_ref.clone();
     create_effect(move |_| {
         let _ = state.eol_display_mode.get();
+        let _ = state.indent_rainbow.get();
         let _ = state.theme.get();
         doc_for_effect.cache_rev().update(|r| *r += 1);
     });
@@ -274,7 +275,12 @@ fn active_editor_view(state: AppState) -> impl IntoView {
         ])
         .build();
 
-    let mut styling = CodiumStyling::new(state.syntax_theme, language, Rc::new(base_styling));
+    let mut styling = CodiumStyling::new(
+        state.syntax_theme,
+        state.indent_rainbow,
+        language,
+        Rc::new(base_styling),
+    );
     styling.set_doc(codium_doc);
 
     let ed = ed.styling(styling);

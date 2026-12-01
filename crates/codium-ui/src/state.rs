@@ -160,6 +160,8 @@ pub struct AppState {
     pub git_collapsed_dirs: RwSignal<std::collections::HashSet<String>>,
     /// End-of-line (EOL) character rendering mode in editor (None, Scintilla, medo64.render-crlf)
     pub eol_display_mode: RwSignal<EolDisplayMode>,
+    /// Colorize indentation levels (oderwat.indent-rainbow style)
+    pub indent_rainbow: RwSignal<bool>,
 }
 
 /// Represents a match in a file for workspace Search & Replace
@@ -220,6 +222,7 @@ impl AppState {
         let initial_commits = GitExecutor::get_log(&repo_dir, 50).unwrap_or_default();
         let git_view_as_tree = settings.git_view_as_tree;
         let eol_display_mode = settings.eol_display_mode;
+        let indent_rainbow = settings.indent_rainbow;
 
         Self {
             active_menu: RwSignal::new(None),
@@ -266,6 +269,7 @@ impl AppState {
             git_view_as_tree: RwSignal::new(git_view_as_tree),
             git_collapsed_dirs: RwSignal::new(std::collections::HashSet::new()),
             eol_display_mode: RwSignal::new(eol_display_mode),
+            indent_rainbow: RwSignal::new(indent_rainbow),
         }
     }
 
@@ -291,6 +295,15 @@ impl AppState {
         self.eol_display_mode.set(mode);
         self.settings.update(|s| {
             s.eol_display_mode = mode;
+        });
+        let _ = self.settings.get_untracked().save();
+    }
+
+    /// Toggle or set indent-rainbow highlighting and persist to global/local settings.json
+    pub fn set_indent_rainbow(&self, enabled: bool) {
+        self.indent_rainbow.set(enabled);
+        self.settings.update(|s| {
+            s.indent_rainbow = enabled;
         });
         let _ = self.settings.get_untracked().save();
     }

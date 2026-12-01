@@ -155,6 +155,38 @@ pub fn statusbar_view(state: AppState) -> impl IntoView {
                     .hover(move |s| s.background(theme.get().hover_bg))
             }),
 
+            // Indent Rainbow Toggle Pill
+            container(
+                label(move || {
+                    if state.indent_rainbow.get() {
+                        "🌈 Indent: On"
+                    } else {
+                        "Indent: Off"
+                    }
+                })
+                .style(move |s| {
+                    let active = state.indent_rainbow.get();
+                    s.font_size(10.5).color(if active {
+                        theme.get().accent_blue
+                    } else {
+                        theme.get().fg_muted
+                    })
+                }),
+            )
+            .on_click_stop(move |_| {
+                let next = !state.indent_rainbow.get_untracked();
+                state.set_indent_rainbow(next);
+            })
+            .style(move |s| {
+                s.padding_horiz(6.0)
+                    .height(18.0)
+                    .items_center()
+                    .border_radius(3.0)
+                    .margin_right(8.0)
+                    .cursor(CursorStyle::Pointer)
+                    .hover(move |s| s.background(theme.get().hover_bg))
+            }),
+
             // Active Language
             label(move || {
                 let w = ws.get();

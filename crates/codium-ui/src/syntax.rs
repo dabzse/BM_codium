@@ -32,6 +32,7 @@ use crate::theme::CodiumTheme;
 
 pub struct CodiumStyling {
     pub syntax_theme: RwSignal<SyntaxTheme>,
+    pub indent_rainbow: RwSignal<bool>,
     pub language: SyntaxLanguage,
     pub style: Rc<dyn Styling>,
     pub doc: Option<Rc<dyn Document>>,
@@ -41,11 +42,13 @@ pub struct CodiumStyling {
 impl CodiumStyling {
     pub fn new(
         syntax_theme: RwSignal<SyntaxTheme>,
+        indent_rainbow: RwSignal<bool>,
         language: SyntaxLanguage,
         style: Rc<dyn Styling>,
     ) -> Self {
         Self {
             syntax_theme,
+            indent_rainbow,
             language,
             style,
             doc: None,
@@ -55,6 +58,110 @@ impl CodiumStyling {
 
     pub fn set_doc(&mut self, doc: Rc<dyn Document>) {
         self.doc = Some(doc);
+    }
+
+    /// Render `oderwat.indent-rainbow` alternating background bands for leading indentation,
+    /// highlighting misaligned indentation on non-blank lines in subtle red.
+    fn apply_indent_rainbow(
+        &self,
+        edid: EditorId,
+        line: usize,
+        line_h: f64,
+        layout_line: &mut TextLayoutLine,
+    ) {
+        if !self.indent_rainbow.get_untracked() {
+            return;
+        }
+        let Some(doc) = &self.doc else {
+            return;
+        };
+        let rope = doc.rope_text();
+        if line >= rope.num_lines() {
+            return;
+        }
+        let line_content = rope.line_content(line);
+        let tab_w = self.tab_width(edid, line).max(1);
+
+        const RAINBOW: [Color; 4] = [
+            Color::from_rgba8(255, 255, 64, 20),  // Yellow
+            Color::from_rgba8(127, 255, 127, 20), // Green
+            Color::from_rgba8(255, 127, 255, 20), // Magenta
+            Color::from_rgba8(79, 236, 236, 20),  // Cyan
+        ];
+        const ERROR_COLOR: Color = Color::from_rgba8(180, 32, 32, 64);
+
+        let mut step_start = 0usize;
+        let mut visual_col = 0usize;
+        let mut level = 0usize;
+        let mut end_byte = line_content.len();
+        let mut has_content = false;
+        let mut segments: Vec<(usize, usize, usize)> = Vec::new();
+
+        for (idx, ch) in line_content.char_indices() {
+            match ch {
+                ' ' => {
+                    visual_col += 1;
+                    if visual_col % tab_w == 0 {
+                        segments.push((step_start, idx + 1, level));
+                        level += 1;
+                        step_start = idx + 1;
+                    }
+                }
+                '\t' => {
+                    let next_tab = ((visual_col / tab_w) + 1) * tab_w;
+                    visual_col = next_tab;
+                    segments.push((step_start, idx + 1, level));
+                    level += 1;
+                    step_start = idx + 1;
+                }
+                '\r' | '\n' => {
+                    end_byte = idx;
+                    break;
+                }
+                _ => {
+                    has_content = true;
+                    end_byte = idx;
+                    break;
+                }
+            }
+        }
+
+        if end_byte == 0 {
+            return;
+        }
+
+        if has_content && (visual_col % tab_w != 0) {
+            let p0 = layout_line.text.hit_position(0);
+            let p1 = layout_line.text.hit_position(end_byte);
+            if p0.line == p1.line && p1.point.x > p0.point.x {
+                layout_line.extra_style.push(LineExtraStyle {
+                    x: p0.point.x,
+                    y: p0.line as f64 * line_h,
+                    width: Some(p1.point.x - p0.point.x),
+                    height: line_h,
+                    bg_color: Some(ERROR_COLOR),
+                    under_line: None,
+                    wave_line: None,
+                });
+            }
+            return;
+        }
+
+        for (s, e, lvl) in segments {
+            let p0 = layout_line.text.hit_position(s);
+            let p1 = layout_line.text.hit_position(e);
+            if p0.line == p1.line && p1.point.x > p0.point.x {
+                layout_line.extra_style.push(LineExtraStyle {
+                    x: p0.point.x,
+                    y: p0.line as f64 * line_h,
+                    width: Some(p1.point.x - p0.point.x),
+                    height: line_h,
+                    bg_color: Some(RAINBOW[lvl % RAINBOW.len()]),
+                    under_line: None,
+                    wave_line: None,
+                });
+            }
+        }
     }
 
     fn get_line_start_state(&self, line: usize) -> MultilineState {
@@ -178,6 +285,8 @@ impl Styling for CodiumStyling {
         self.style.apply_layout_styles(edid, style, line, layout_line);
 
         let line_h = f64::from(self.line_height(edid, line));
+        self.apply_indent_rainbow(edid, line, line_h, layout_line);
+
         for (offset, size, col, phantom) in layout_line.phantom_text.offset_size_iter() {
             if let Some(bg) = phantom.bg {
                 let start_col = col + offset;

@@ -29,5 +29,6 @@
   "window_height": 800.0,
   "git_view_as_tree": true,
   "eol_display_mode": "none",
+  "indent_rainbow": true,
   "last_workspace_folder": null
 }

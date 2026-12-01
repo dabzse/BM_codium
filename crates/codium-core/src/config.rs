@@ -162,6 +162,10 @@ pub struct CodiumSettings {
     #[serde(default)]
     pub eol_display_mode: EolDisplayMode,
 
+    /// Colorize indentation levels (oderwat.indent-rainbow style)
+    #[serde(default = "default_true")]
+    pub indent_rainbow: bool,
+
     /// Last opened workspace directory path
     #[serde(default)]
     pub last_workspace_folder: Option<String>,
@@ -223,6 +227,7 @@ impl Default for CodiumSettings {
             window_height: default_window_height(),
             git_view_as_tree: true,
             eol_display_mode: EolDisplayMode::None,
+            indent_rainbow: true,
             last_workspace_folder: None,
         }
     }
