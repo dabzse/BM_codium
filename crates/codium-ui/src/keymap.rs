@@ -6,14 +6,17 @@
 
 use codium_core::keymap::{Command, KeyChord, Keymap};
 use floem::event::Event;
-use floem::keyboard::{Key, KeyCode, NamedKey, PhysicalKey};
+use floem::keyboard::{Key, KeyCode, Modifiers, NamedKey, PhysicalKey};
 use floem::prelude::*;
 use crate::state::{AppState, BottomTab, SidebarTab};
 
-/// Checks whether an incoming Floem KeyEvent matches a KeyChord
-pub fn matches_chord(event: &floem::keyboard::KeyEvent, chord: &KeyChord) -> bool {
-    let mods = event.modifiers;
-
+/// Checks whether a logical/physical key + modifiers matches a KeyChord
+pub fn matches_key_parts(
+    logical_key: &Key,
+    physical_key: PhysicalKey,
+    mods: Modifiers,
+    chord: &KeyChord,
+) -> bool {
     // Alt modifier handling (includes AltGr and Windows/Linux Ctrl+Alt)
     let alt_active = mods.alt() || mods.altgr() || (mods.control() && mods.alt());
     if chord.alt != alt_active {
@@ -43,7 +46,7 @@ pub fn matches_chord(event: &floem::keyboard::KeyEvent, chord: &KeyChord) -> boo
     let chord_key = chord.key.to_lowercase();
 
     // 1. Match logical key
-    let logical_match = match &event.key.logical_key {
+    let logical_match = match logical_key {
         Key::Character(c) => c.eq_ignore_ascii_case(&chord_key),
         Key::Named(NamedKey::F1) => chord_key == "f1",
         Key::Named(NamedKey::F4) => chord_key == "f4",
@@ -61,45 +64,71 @@ pub fn matches_chord(event: &floem::keyboard::KeyEvent, chord: &KeyChord) -> boo
     // 2. Match physical key code (solves layout swaps like QWERTY vs QWERTZ for Z and Y)
     match chord_key.as_str() {
         "z" => matches!(
-            event.key.physical_key,
+            physical_key,
             PhysicalKey::Code(KeyCode::KeyZ) | PhysicalKey::Code(KeyCode::KeyY)
         ),
         "y" => matches!(
-            event.key.physical_key,
+            physical_key,
             PhysicalKey::Code(KeyCode::KeyY) | PhysicalKey::Code(KeyCode::KeyZ)
         ),
-        "s" => matches!(event.key.physical_key, PhysicalKey::Code(KeyCode::KeyS)),
-        "n" => matches!(event.key.physical_key, PhysicalKey::Code(KeyCode::KeyN)),
-        "o" => matches!(event.key.physical_key, PhysicalKey::Code(KeyCode::KeyO)),
-        "w" => matches!(event.key.physical_key, PhysicalKey::Code(KeyCode::KeyW)),
-        "b" => matches!(event.key.physical_key, PhysicalKey::Code(KeyCode::KeyB)),
-        "j" => matches!(event.key.physical_key, PhysicalKey::Code(KeyCode::KeyJ)),
-        "f" => matches!(event.key.physical_key, PhysicalKey::Code(KeyCode::KeyF)),
-        "p" => matches!(event.key.physical_key, PhysicalKey::Code(KeyCode::KeyP)),
-        "q" => matches!(event.key.physical_key, PhysicalKey::Code(KeyCode::KeyQ)),
-        "t" => matches!(event.key.physical_key, PhysicalKey::Code(KeyCode::KeyT)),
-        "k" => matches!(event.key.physical_key, PhysicalKey::Code(KeyCode::KeyK)),
-        "1" => matches!(event.key.physical_key, PhysicalKey::Code(KeyCode::Digit1)),
-        "f1" => matches!(event.key.physical_key, PhysicalKey::Code(KeyCode::F1)),
-        "f4" => matches!(event.key.physical_key, PhysicalKey::Code(KeyCode::F4)),
-        "f5" => matches!(event.key.physical_key, PhysicalKey::Code(KeyCode::F5)),
-        "f10" => matches!(event.key.physical_key, PhysicalKey::Code(KeyCode::F10)),
-        "f12" => matches!(event.key.physical_key, PhysicalKey::Code(KeyCode::F12)),
-        "insert" => matches!(event.key.physical_key, PhysicalKey::Code(KeyCode::Insert)),
+        "s" => matches!(physical_key, PhysicalKey::Code(KeyCode::KeyS)),
+        "n" => matches!(physical_key, PhysicalKey::Code(KeyCode::KeyN)),
+        "o" => matches!(physical_key, PhysicalKey::Code(KeyCode::KeyO)),
+        "w" => matches!(physical_key, PhysicalKey::Code(KeyCode::KeyW)),
+        "b" => matches!(physical_key, PhysicalKey::Code(KeyCode::KeyB)),
+        "j" => matches!(physical_key, PhysicalKey::Code(KeyCode::KeyJ)),
+        "f" => matches!(physical_key, PhysicalKey::Code(KeyCode::KeyF)),
+        "p" => matches!(physical_key, PhysicalKey::Code(KeyCode::KeyP)),
+        "q" => matches!(physical_key, PhysicalKey::Code(KeyCode::KeyQ)),
+        "t" => matches!(physical_key, PhysicalKey::Code(KeyCode::KeyT)),
+        "k" => matches!(physical_key, PhysicalKey::Code(KeyCode::KeyK)),
+        "1" => matches!(physical_key, PhysicalKey::Code(KeyCode::Digit1)),
+        "f1" => matches!(physical_key, PhysicalKey::Code(KeyCode::F1)),
+        "f4" => matches!(physical_key, PhysicalKey::Code(KeyCode::F4)),
+        "f5" => matches!(physical_key, PhysicalKey::Code(KeyCode::F5)),
+        "f10" => matches!(physical_key, PhysicalKey::Code(KeyCode::F10)),
+        "f12" => matches!(physical_key, PhysicalKey::Code(KeyCode::F12)),
+        "insert" => matches!(physical_key, PhysicalKey::Code(KeyCode::Insert)),
         _ => false,
     }
+}
+
+/// Checks whether an incoming Floem KeyEvent matches a KeyChord
+pub fn matches_chord(event: &floem::keyboard::KeyEvent, chord: &KeyChord) -> bool {
+    matches_key_parts(
+        &event.key.logical_key,
+        event.key.physical_key,
+        event.modifiers,
+        chord,
+    )
+}
+
+/// Matches a Floem KeyPress components against the active Keymap
+pub fn match_key_parts(
+    logical_key: &Key,
+    physical_key: PhysicalKey,
+    mods: Modifiers,
+    keymap: &Keymap,
+) -> Option<Command> {
+    for binding in &keymap.bindings {
+        if let Some(chord) = KeyChord::parse(&binding.key) {
+            if matches_key_parts(logical_key, physical_key, mods, &chord) {
+                return Some(binding.command);
+            }
+        }
+    }
+    None
 }
 
 /// Matches a Floem Event against the active Keymap
 pub fn match_keymap(event: &Event, keymap: &Keymap) -> Option<Command> {
     if let Event::KeyDown(ke) = event {
-        for binding in &keymap.bindings {
-            if let Some(chord) = KeyChord::parse(&binding.key) {
-                if matches_chord(ke, &chord) {
-                    return Some(binding.command);
-                }
-            }
-        }
+        return match_key_parts(
+            &ke.key.logical_key,
+            ke.key.physical_key,
+            ke.modifiers,
+            keymap,
+        );
     }
     None
 }

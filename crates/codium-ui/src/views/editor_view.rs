@@ -204,11 +204,18 @@ fn tab_bar_view(state: AppState) -> impl IntoView {
 }
 
 /// Active text buffer view powered by Floem's native TextEditor engine
+use std::cell::RefCell;
 use std::rc::Rc;
 use codium_core::syntax::SyntaxLanguage;
+use floem::keyboard::{Key, KeyCode, NamedKey, PhysicalKey};
 use floem::reactive::create_effect;
 use floem::text::FamilyOwned;
-use floem::views::text_editor::text_editor;
+use floem::views::editor::command::{Command as FloemCommand, CommandExecuted};
+use floem::views::editor::core::command::{EditCommand, MultiSelectionCommand};
+use floem::views::editor::keypress::key::KeyInput;
+use floem::views::editor::keypress::press::KeyPress;
+use floem::views::editor::keypress::default_key_handler;
+use floem::views::text_editor::text_editor_keys;
 use floem::views::editor::text::{SimpleStyling, WrapMethod};
 use crate::syntax::{CodiumDocument, CodiumStyling};
 
@@ -235,7 +242,77 @@ fn active_editor_view(state: AppState) -> impl IntoView {
         (String::new(), SyntaxLanguage::PlainText)
     };
 
-    let ed = text_editor(initial_text);
+    type DefaultKeyFn = Box<dyn Fn(&KeyPress, floem::keyboard::Modifiers) -> CommandExecuted>;
+    let cached_default: Rc<RefCell<Option<DefaultKeyFn>>> = Rc::new(RefCell::new(None));
+
+    let ed = text_editor_keys(initial_text, move |editor_sig, keypress, modifiers| {
+        // 1. IDE-level shortcuts (Ctrl+S, Alt+Z, Ctrl+F, Ctrl+B, Ctrl+J, F5, etc.)
+        if let KeyInput::Keyboard(logical_key, physical_key) = &keypress.key {
+            let keymap = state.keymap.get_untracked();
+            if let Some(cmd) = crate::keymap::match_key_parts(logical_key, *physical_key, modifiers, &keymap) {
+                crate::keymap::execute_command(cmd, state);
+                return CommandExecuted::Yes;
+            }
+        }
+
+        // 2. Logical-key editor shortcuts BEFORE Floem's default_key_handler.
+        // Floem's KeyInput::eq/hash ignores logical_key and only compares PhysicalKey,
+        // which swaps Ctrl+Z (Undo) and Ctrl+Y (Redo) on QWERTZ (Hungarian/German) keyboards.
+        if let KeyInput::Keyboard(Key::Character(ch), _) = &keypress.key {
+            let ctrl = modifiers.control() && !modifiers.alt() && !modifiers.meta();
+            if ctrl {
+                let floem_cmd = if ch.eq_ignore_ascii_case("z") || ch == "\u{1a}" {
+                    if modifiers.shift() {
+                        Some(FloemCommand::Edit(EditCommand::Redo))
+                    } else {
+                        Some(FloemCommand::Edit(EditCommand::Undo))
+                    }
+                } else if (ch.eq_ignore_ascii_case("y") || ch == "\u{19}") && !modifiers.shift() {
+                    Some(FloemCommand::Edit(EditCommand::Redo))
+                } else if ch.eq_ignore_ascii_case("a") && !modifiers.shift() {
+                    Some(FloemCommand::MultiSelection(MultiSelectionCommand::SelectAll))
+                } else if ch.eq_ignore_ascii_case("c") && !modifiers.shift() {
+                    Some(FloemCommand::Edit(EditCommand::ClipboardCopy))
+                } else if ch.eq_ignore_ascii_case("x") && !modifiers.shift() {
+                    Some(FloemCommand::Edit(EditCommand::ClipboardCut))
+                } else if ch.eq_ignore_ascii_case("v") && !modifiers.shift() {
+                    Some(FloemCommand::Edit(EditCommand::ClipboardPaste))
+                } else {
+                    None
+                };
+
+                if let Some(cmd) = floem_cmd {
+                    return editor_sig.with_untracked(|ed| {
+                        ed.doc().run_command(ed, &cmd, Some(1), modifiers)
+                    });
+                }
+            }
+        }
+
+        // 3. Floem's default editor key handler for all remaining keys
+        let mut guard = cached_default.borrow_mut();
+        let handler = guard.get_or_insert_with(|| Box::new(default_key_handler(editor_sig)));
+        if handler(keypress, modifiers) == CommandExecuted::Yes {
+            return CommandExecuted::Yes;
+        }
+
+        // 4. Numpad Enter fallback (Floem's KeyInput::eq only matches KeyCode::Enter, not NumpadEnter)
+        if let KeyInput::Keyboard(logical_key, physical_key) = &keypress.key {
+            if (*logical_key == Key::Named(NamedKey::Enter)
+                || *physical_key == PhysicalKey::Code(KeyCode::NumpadEnter))
+                && !modifiers.control()
+                && !modifiers.alt()
+                && !modifiers.meta()
+            {
+                let cmd = FloemCommand::Edit(EditCommand::InsertNewLine);
+                return editor_sig.with_untracked(|ed| {
+                    ed.doc().run_command(ed, &cmd, Some(1), modifiers)
+                });
+            }
+        }
+
+        CommandExecuted::No
+    });
     let doc_ref = ed.doc();
     let ws_signal = ws;
 

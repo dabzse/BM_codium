@@ -109,6 +109,7 @@ pub struct TextBuffer {
     #[allow(dead_code)]
     selection_start: Option<usize>,
     is_dirty: bool,
+    saved_text: String,
     undo_stack: Vec<Rope>,
     redo_stack: Vec<Rope>,
 }
@@ -128,6 +129,7 @@ impl TextBuffer {
             cursor: 0,
             selection_start: None,
             is_dirty: false,
+            saved_text: String::new(),
             undo_stack: Vec::new(),
             redo_stack: Vec::new(),
         }
@@ -142,6 +144,7 @@ impl TextBuffer {
             cursor: 0,
             selection_start: None,
             is_dirty: false,
+            saved_text: text.to_string(),
             undo_stack: Vec::new(),
             redo_stack: Vec::new(),
         }
@@ -189,6 +192,7 @@ impl TextBuffer {
     }
 
     pub fn mark_clean(&mut self) {
+        self.saved_text = self.rope.to_string();
         self.is_dirty = false;
     }
 
@@ -223,10 +227,14 @@ impl TextBuffer {
         }
     }
 
+    fn update_dirty_state(&mut self) {
+        self.is_dirty = self.rope.slice_to_cow(0..self.rope.len()) != self.saved_text.as_str();
+    }
+
     pub fn set_rope(&mut self, rope: Rope) {
         self.rope = rope;
         self.cursor = self.cursor.min(self.rope.len());
-        self.is_dirty = true;
+        self.update_dirty_state();
     }
 
     pub fn set_text(&mut self, text: &str) {
@@ -234,7 +242,7 @@ impl TextBuffer {
         self.redo_stack.clear();
         self.rope = Rope::from(text);
         self.cursor = self.cursor.min(self.rope.len());
-        self.is_dirty = true;
+        self.is_dirty = text != self.saved_text;
     }
 
     pub fn insert_text(&mut self, text: &str) {
@@ -247,7 +255,7 @@ impl TextBuffer {
         let delta = builder.build();
         self.rope = delta.apply(&self.rope);
         self.cursor += text.len();
-        self.is_dirty = true;
+        self.update_dirty_state();
     }
 
     pub fn delete_backward(&mut self) {
@@ -263,7 +271,7 @@ impl TextBuffer {
         let delta = builder.build();
         self.rope = delta.apply(&self.rope);
         self.cursor = start;
-        self.is_dirty = true;
+        self.update_dirty_state();
     }
 
     pub fn undo(&mut self) {
@@ -271,7 +279,7 @@ impl TextBuffer {
             self.redo_stack.push(self.rope.clone());
             self.rope = prev;
             self.cursor = self.cursor.min(self.rope.len());
-            self.is_dirty = true;
+            self.update_dirty_state();
         }
     }
 
@@ -280,7 +288,7 @@ impl TextBuffer {
             self.undo_stack.push(self.rope.clone());
             self.rope = next;
             self.cursor = self.cursor.min(self.rope.len());
-            self.is_dirty = true;
+            self.update_dirty_state();
         }
     }
 }
